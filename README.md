@@ -11,8 +11,8 @@ Monte Carlo simulation methods for pricing European, Asian, and American options
 - Convergence study with tables and plots for Tasks 1 and 2 (`results/`)
 - Antithetic variates for the European put (Task 1a)
 - Geometric-Asian control variate for the Asian call (Task 2a)
+- Moment matching for the Asian call (Task 2b), with a batch-based standard error
 - American option pricing - upcoming
-- Moment matching (Task 2b) - upcoming
 
 ## Usage
 
