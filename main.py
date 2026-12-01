@@ -264,6 +264,69 @@ def monte_carlo_asian_call_control_variate(S0, K, T, r, q, sigma, N, m, chunk_si
     )
 
 
+def monte_carlo_asian_call_moment_matching(S0, K, T, r, q, sigma, N, m, batch_size=10_000):
+    # Moment matching (Task 2b). A random sample of standard normals never has
+    # mean exactly 0 and standard deviation exactly 1; that gap is part of the
+    # Monte Carlo noise. For every time step we rescale the draws across the
+    # paths of a batch so their sample mean is exactly 0 and sample std exactly 1.
+    #
+    # Paths inside a batch are no longer independent, so the usual
+    # std(payoffs)/sqrt(N) standard error would be wrong (it badly overstates the
+    # noise). Batches ARE independent of each other, so the standard error is
+    # computed from the spread of the batch means instead.
+    # Batches are at least 100 paths and there are at least ~10 of them.
+    # The estimator is very slightly biased (rescaling draws is not exactly unbiased).
+    start_time = time.time()
+
+    dt = T / m
+    batch_size = max(100, min(batch_size, N // 10))
+    n_batches = max(N // batch_size, 1)
+
+    payoffs = []
+    batch_means = []
+
+    for n in (len(b) for b in np.array_split(np.arange(N), n_batches)):
+        Z = np.random.normal(0, 1, (n, m))
+        Z = (Z - Z.mean(axis=0)) / Z.std(axis=0, ddof=1)
+
+        growth = np.exp(
+            (r - q - 0.5 * sigma**2) * dt
+            + sigma * np.sqrt(dt) * Z
+        )
+
+        stock_paths = S0 * np.cumprod(growth, axis=1)
+
+        average_prices = np.mean(stock_paths, axis=1)
+
+        batch_payoff = np.maximum(average_prices - K, 0)
+        payoffs.append(batch_payoff.sum())
+        batch_means.append(batch_payoff.mean())
+
+    discount = np.exp(-r * T)
+    option_price = discount * np.sum(payoffs) / N
+
+    standard_error = (
+        discount
+        * np.std(batch_means, ddof=1)
+        / np.sqrt(n_batches)
+    )
+
+    lower = option_price - 1.96 * standard_error
+    upper = option_price + 1.96 * standard_error
+
+    runtime = time.time() - start_time
+
+    return (
+        N,
+        m,
+        option_price,
+        standard_error,
+        lower,
+        upper,
+        runtime
+    )
+
+
 def main():
     np.random.seed(12345)  # reproducible output
 

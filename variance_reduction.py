@@ -22,6 +22,7 @@ from main import (
     monte_carlo_put_antithetic,
     monte_carlo_asian_call,
     monte_carlo_asian_call_control_variate,
+    monte_carlo_asian_call_moment_matching,
     ASIAN_REFERENCE_PRICE,
 )
 
@@ -79,6 +80,60 @@ def compare_asian():
             beta=beta, corr=corr,
         ))
     return rows
+
+
+def compare_asian_moment_matching():
+    rows = []
+    for N in ASIAN_NS:
+        np.random.seed(SEED)
+        _, _, p0, se0, _, _, t0 = monte_carlo_asian_call(N=N, **ASIAN)
+        np.random.seed(SEED)
+        _, _, p1, se1, _, _, t1 = monte_carlo_asian_call_moment_matching(N=N, **ASIAN)
+        rows.append(dict(
+            N=N, plain_price=p0, plain_se=se0, plain_time=t0, plain_err=abs(p0 - ASIAN_REF),
+            vr_price=p1, vr_se=se1, vr_time=t1, vr_err=abs(p1 - ASIAN_REF), exact=ASIAN_REF,
+            se_ratio=se0 / se1,
+            efficiency=(se0**2 * t0) / (se1**2 * t1),
+            plain_N_needed=n_needed(se0, N), vr_N_needed=n_needed(se1, N),
+            plain_time_needed=t0 / N * n_needed(se0, N),
+            vr_time_needed=t1 / N * n_needed(se1, N),
+        ))
+    return rows
+
+
+def replication_study(R=200, N=10_000):
+    """Run each Asian estimator R times at the same N. The spread of the R prices is the
+    TRUE standard error; compare it with the SE each run reports. Also shows any bias."""
+    methods = [
+        ("Plain", monte_carlo_asian_call),
+        ("Moment matching", monte_carlo_asian_call_moment_matching),
+        ("Control variate", monte_carlo_asian_call_control_variate),
+    ]
+    rows = []
+    np.random.seed(SEED + 5)
+    for name, f in methods:
+        prices, ses = [], []
+        for _ in range(R):
+            out = f(N=N, **ASIAN)
+            prices.append(out[2]); ses.append(out[3])
+        prices = np.array(prices)
+        rows.append(dict(method=name, N=N, R=R,
+                         bias=prices.mean() - ASIAN_REF,
+                         bias_se=prices.std(ddof=1) / math.sqrt(R),
+                         true_se=prices.std(ddof=1), reported_se=float(np.mean(ses))))
+    plain_var = rows[0]["true_se"] ** 2
+    for r in rows:
+        r["variance_ratio"] = plain_var / r["true_se"] ** 2
+    return rows
+
+
+def replication_table(rows):
+    lines = ["| Method | True SE (spread of runs) | Reported SE (avg) | Variance reduction vs plain | Bias (± its error) |",
+             "|---|---:|---:|---:|---:|"]
+    for r in rows:
+        lines.append(f"| {r['method']} | {r['true_se']:.5f} | {r['reported_se']:.5f} | "
+                     f"{r['variance_ratio']:.1f}x | {r['bias']:+.4f} ± {r['bias_se']:.4f} |")
+    return "\n".join(lines)
 
 
 def table(rows, vr_name):
@@ -155,6 +210,13 @@ def main():
     plot(asian, "Control variate", "Task 2a: Asian call, plain vs geometric control variate",
          "asian_control_variate")
 
+    mm = compare_asian_moment_matching()
+    write_csv(mm, "asian_moment_matching.csv")
+    plot(mm, "Moment matching", "Task 2b: Asian call, plain vs moment matching", "asian_moment_matching")
+
+    rep = replication_study()
+    write_csv(rep, "asian_replication_study.csv")
+
     report = [
         "# Variance reduction results", "",
         f"Seed {SEED}. Efficiency gain = (plain variance x plain time) / (technique variance x technique time); "
@@ -169,6 +231,17 @@ def main():
         table(asian, "Control variate"), "",
         need_table(asian, "Control variate"), "",
         "![asian](asian_control_variate.png)", "",
+        "## Task 2b: moment matching, Asian call", "",
+        "For each time step the random draws are rescaled (per independent batch) to have sample mean 0 "
+        "and standard deviation 1. Paths inside a batch are dependent, so the standard error is computed "
+        "from the spread of the batch means.", "",
+        table(mm, "Moment matching"), "",
+        need_table(mm, "Moment matching"), "",
+        "![asian mm](asian_moment_matching.png)", "",
+        "## Comparing all three Asian estimators, checked by repetition", "",
+        f"Each method is run {rep[0]['R']} times at N = {rep[0]['N']:,}. The spread of the {rep[0]['R']} prices "
+        "is the true standard error; it should match the SE a single run reports.", "",
+        replication_table(rep), "",
     ]
     with open(os.path.join(OUT, "variance_reduction.md"), "w") as f:
         f.write("\n".join(report))

@@ -11,6 +11,7 @@ from main import (
     monte_carlo_put_antithetic,
     geometric_asian_call_price,
     monte_carlo_asian_call_control_variate,
+    monte_carlo_asian_call_moment_matching,
     ASIAN_REFERENCE_PRICE,
     ASIAN_REFERENCE_SE,
 )
@@ -231,3 +232,43 @@ def test_control_variate_asian_chunking_consistent():
         N=100_000, m=M, chunk_size=7_001, **ASIAN
     )
     assert abs(price - ASIAN_REFERENCE) < 4 * math.sqrt(se**2 + ASIAN_REFERENCE_SE**2)
+
+
+# ---------------- Moment matching (Task 2b) ----------------
+
+def test_moment_matching_output_structure_and_ci():
+    N, m, price, se, lower, upper, runtime = monte_carlo_asian_call_moment_matching(
+        N=100_000, m=M, **ASIAN
+    )
+    assert (N, m) == (100_000, M)
+    assert se > 0 and runtime >= 0
+    assert lower == pytest.approx(price - 1.96 * se)
+    assert upper == pytest.approx(price + 1.96 * se)
+
+
+def test_moment_matching_zero_volatility_matches_closed_form():
+    p = dict(ASIAN, sigma=1e-9)
+    dt = p["T"] / M
+    avg = np.mean([p["S0"] * math.exp((p["r"] - p["q"]) * dt * i) for i in range(1, M + 1)])
+    expected = math.exp(-p["r"] * p["T"]) * max(avg - p["K"], 0)
+    _, _, price, *_ = monte_carlo_asian_call_moment_matching(N=1_000, m=M, **p)
+    assert price == pytest.approx(expected, abs=1e-6)
+
+
+def test_moment_matching_close_to_reference_price():
+    _, _, price, se, *_ = monte_carlo_asian_call_moment_matching(N=1_000_000, m=M, **ASIAN)
+    assert abs(price - ASIAN_REFERENCE) < 4 * se
+
+
+def test_moment_matching_reduces_true_spread_and_reports_honest_se():
+    # Repeat each estimator many times: the spread of the prices is the TRUE standard error.
+    R, N = 40, 10_000
+    plain = [monte_carlo_asian_call(N=N, m=M, **ASIAN)[2] for _ in range(R)]
+    runs = [monte_carlo_asian_call_moment_matching(N=N, m=M, **ASIAN) for _ in range(R)]
+    mm_prices = [x[2] for x in runs]
+    mm_reported = np.mean([x[3] for x in runs])
+
+    true_plain = np.std(plain, ddof=1)
+    true_mm = np.std(mm_prices, ddof=1)
+    assert true_mm < 0.7 * true_plain            # real variance reduction
+    assert mm_reported == pytest.approx(true_mm, rel=0.4)   # and the reported SE is not misleading
