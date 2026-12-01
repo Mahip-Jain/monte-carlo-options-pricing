@@ -24,6 +24,7 @@ python main.py                # one run of each pricer
 python convergence.py         # convergence tables + plots -> results/ (~1 min)
 python variance_reduction.py  # plain vs antithetic / control variate -> results/
 python american_study.py      # Longstaff-Schwartz N, M, K study -> results/ (~5 min)
+python poster_figures.py      # poster figures (PNG + SVG) -> poster_assets/
 pytest                        # tests
 ```
 
