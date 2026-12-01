@@ -7,6 +7,25 @@ Monte Carlo simulation methods for pricing European, Asian, and American options
 - European put option pricing
 - Black-Scholes benchmark comparison
 - Standard error and 95% confidence intervals
-- Asian arithmetic-average call option pricing
+- Asian arithmetic-average call option pricing (memory-safe chunked simulation)
+- Convergence study with tables and plots for Tasks 1 and 2 (`results/`)
+- Antithetic variates for the European put (Task 1a)
+- Geometric-Asian control variate for the Asian call (Task 2a)
 - American option pricing - upcoming
-- Variance reduction - upcoming
+- Moment matching (Task 2b) - upcoming
+
+## Usage
+
+```bash
+pip install -r requirements.txt
+python main.py                # one run of each pricer
+python convergence.py         # convergence tables + plots -> results/ (~1 min)
+python variance_reduction.py  # plain vs antithetic / control variate -> results/
+pytest                        # tests
+```
+
+## Accuracy note
+
+Plain Monte Carlo needs about 2 million paths for the put's 95% CI half-width to fall under
+1 cent (the cent-accuracy test uses 4 million for headroom), and about 8 million for half a
+cent (see `results/convergence.md`). Variance reduction aims to reach this with fewer paths.
